@@ -7,6 +7,7 @@ import time
 import webbrowser
 from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import Optional
 
 # 動画が完成したら、ここにURLを設定してください。
 VICTORY_VIDEO_URL = ""
@@ -69,6 +70,7 @@ DIVE_TIME = 4.0
 DIVE_ATTEMPTS = 3
 DIVE_KEYS = "wasd"
 DIVE_KEY_COUNT = 6
+TIME_BONUS_PER_SECOND = 5
 
 
 @dataclass
@@ -79,17 +81,25 @@ class Dive:
     misses: int = 0
     points: int = 0
     message: str = "空中で技を決めよう！"
+    completed_at: Optional[float] = None
 
     @property
     def complete(self):
         return self.index == len(self.sequence)
 
     @property
+    def time_bonus(self):
+        if self.completed_at is None:
+            return 0
+        return max(0, int((DIVE_TIME - self.completed_at) * TIME_BONUS_PER_SECOND))
+
+    @property
     def score(self):
         # パーフェクトボーナスは全入力を終え、ミスがないときのみ。
-        return max(0, self.points + (10 if self.complete and self.misses == 0 else 0))
+        perfect_bonus = 10 if self.complete and self.misses == 0 else 0
+        return max(0, self.points + perfect_bonus + self.time_bonus)
 
-    def press(self, key):
+    def press(self, key, elapsed):
         if self.complete or key not in DIVE_KEYS:
             return
         if key == self.sequence[self.index]:
@@ -98,10 +108,9 @@ class Dive:
             gained = 10 + 2 * (self.combo - 1)
             self.points += gained
             self.message = f"成功！ +{gained}点"
-            if self.complete and self.misses == 0:
-                self.message = "PERFECT！ +10点（着水まで待とう）"
-            elif self.complete:
-                self.message = "全入力成功！ 着水まで待とう"
+            if self.complete:
+                self.completed_at = elapsed
+                self.message = "PERFECT！ +10点 / タイムボーナス確定" if self.misses == 0 else "全入力成功！ タイムボーナス確定"
         else:
             self.misses += 1
             self.combo = 0
@@ -113,12 +122,12 @@ def new_sequence():
     return "".join(random.choice(DIVE_KEYS) for _ in range(DIVE_KEY_COUNT))
 
 
-def cpu_dive_press(cpu):
+def cpu_dive_press(cpu, elapsed):
     if cpu.complete:
         return
     expected = cpu.sequence[cpu.index]
     key = expected if random.random() < 0.82 else random.choice([k for k in DIVE_KEYS if k != expected])
-    cpu.press(key)
+    cpu.press(key, elapsed)
 
 
 def draw_dive(player_name, cpu_name, player, cpu, elapsed, attempt):
@@ -142,6 +151,7 @@ def draw_dive(player_name, cpu_name, player, cpu, elapsed, attempt):
                     f"[{k.upper()}]" if i == player.index else f" {k.upper()} ")
     lines.extend(["KEY: " + " ".join(keys),
                   f"SCORE: {player.score:3d}  COMBO: {player.combo}  MISS: {player.misses}",
+                  f"TIME BONUS: +{player.time_bonus}  / CPU: +{cpu.time_bonus}",
                   f"CPU SCORE: {cpu.score:3d}  成功: {cpu.index}/{DIVE_KEY_COUNT}",
                   player.message,
                   "[ ]: 次のキー  ( ): 入力済み / W A S D を順番に押す"])
@@ -166,16 +176,17 @@ def dive_attempt(player_name, cpu_name, attempt):
                 if any(k.lower() == "q" for k in keys):
                     return None
                 if time.monotonic() - start < DIVE_TIME:
+                    input_elapsed = time.monotonic() - start
                     for key in keys:
-                        player.press(key.lower())
+                        player.press(key.lower(), input_elapsed)
                 while cpu_next <= elapsed and cpu_next < DIVE_TIME and not cpu.complete:
-                    cpu_dive_press(cpu)
+                    cpu_dive_press(cpu, cpu_next)
                     cpu_next += random.uniform(0.45, 0.75)
                 draw_dive(player_name, cpu_name, player, cpu, elapsed, attempt)
                 time.sleep(min(0.04, max(0.0, DIVE_TIME - (time.monotonic() - start))))
             # 最後の描画間隔中に予定されていたCPUの入力も反映する。
             while cpu_next < DIVE_TIME and not cpu.complete:
-                cpu_dive_press(cpu)
+                cpu_dive_press(cpu, cpu_next)
                 cpu_next += random.uniform(0.45, 0.75)
             draw_dive(player_name, cpu_name, player, cpu, DIVE_TIME, attempt)
             return player.score, cpu.score
@@ -187,6 +198,7 @@ def diving(player_name, cpu_name):
     print("\n======= 飛び込み =======")
     print(f"{DIVE_ATTEMPTS}回の試技で合計得点を競います。")
     print(f"着水までの{DIVE_TIME:g}秒間に、W A S Dを表示順に入力してください。")
+    print(f"全キーを早く入力するほどタイムボーナスが増えます（最大{int(DIVE_TIME * TIME_BONUS_PER_SECOND)}点）。")
     print("ミスしたらコンボが途切れ、同じキーに再挑戦します。")
     p_total = c_total = 0
     for attempt in range(1, DIVE_ATTEMPTS + 1):
