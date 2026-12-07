@@ -1,11 +1,11 @@
 """モンスター運動会：ハードル走 → 飛び込み → 総合結果。"""
 import random
 import sys
+import webbrowser
+from pathlib import Path
+from urllib.parse import urlencode
 import monster_hurdles as hurdles
 import diving
-
-# 総合優勝したときに表示する動画のURL
-VICTORY_VIDEO_URL = ""
 
 
 def play_hurdles(player_name, cpu_name):
@@ -25,6 +25,19 @@ def play_hurdles(player_name, cpu_name):
 def event_points(result):
     # 勝利3点・引き分け1点・敗北0点
     return {1: (3, 0), 0: (1, 1), -1: (0, 3)}[result]
+
+
+def victory(player_name):
+    winner = {
+        "リザードマン": "lizardman",
+        "ドラゴン": "dragon",
+        "ゴーレム": "golem",
+    }[player_name]
+    index_url = Path(__file__).with_name("index.html").as_uri()
+    url = f"{index_url}?{urlencode({'winner': winner})}"
+    print("\nおめでとう！ 総合優勝です！ 勝利ダンスを開きます。")
+    if not webbrowser.open(url):
+        print(f"ブラウザーを開けませんでした：{url}")
 
 
 def main():
@@ -67,9 +80,7 @@ def main():
         print(f"{name}：あなた {p}点 / CPU {c}点")
     print(f"合計：あなた {player_total}点 / CPU {cpu_total}点")
     if player_total > cpu_total:
-        # URLが未設定ならハードル走側に設定済みのURLも引き継ぐ。
-        hurdles.VICTORY_VIDEO_URL = VICTORY_VIDEO_URL or hurdles.VICTORY_VIDEO_URL
-        hurdles.victory()
+        victory(player_name)
     elif player_total == cpu_total:
         print("総合結果は引き分け！")
     else:
